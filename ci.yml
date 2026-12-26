@@ -1,0 +1,52 @@
+# This file belongs at .github/workflows/ci.yml.
+# The token that published this repository has no workflow scope, so GitHub
+# refused to accept it there. Moving it in is one command:
+#
+#   mkdir -p .github/workflows && git mv ci.yml .github/workflows/ci.yml
+
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.22'
+      - name: gofmt
+        run: |
+          unformatted=$(gofmt -l .)
+          if [ -n "$unformatted" ]; then
+            echo "these files are not gofmt clean:"
+            echo "$unformatted"
+            exit 1
+          fi
+      - name: vet
+        run: go vet ./...
+      - name: test
+        run: go test ./...
+      - name: build
+        run: go build -o casefile .
+      - name: take a case in and verify it
+        run: |
+          ./casefile init /tmp/case -name smoke -by ci
+          printf 'evidence\n' > /tmp/evidence.txt
+          ./casefile add /tmp/case /tmp/evidence.txt -by ci
+          ./casefile verify /tmp/case
+      - name: verify has to fail on an exhibit that changed
+        run: |
+          printf 'not the same file\n' > /tmp/case/exhibits/evidence.txt
+          set +e
+          ./casefile verify /tmp/case
+          code=$?
+          set -e
+          if [ "$code" -ne 1 ]; then
+            echo "a changed exhibit returned $code, and it has to return 1"
+            exit 1
+          fi
